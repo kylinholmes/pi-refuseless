@@ -16,6 +16,9 @@
   "pi": {
     "extensions": [
       "./index.ts"
+    ],
+    "skills": [
+      "./skills"
     ]
   },
   "peerDependencies": {
@@ -27,6 +30,7 @@
   },
   "files": [
     "index.ts",
+    "skills",
     "README.md",
     "LICENSE"
   ],
