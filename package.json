@@ -1,6 +1,6 @@
 {
   "name": "pi-refuseless",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Refuseless provider for the Pi coding agent: uncensored DeepSeek, GLM, Kimi and MiniMax models with a live model catalog.",
   "keywords": [
     "pi-package",
