@@ -8,14 +8,19 @@
  *
  * Auth: `REFUSELESS_API_KEY`, or the key already stored by `/login refuseless`.
  */
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ModelsStoreEntry } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 
 const PROVIDER_ID = "refuseless";
 const BASE_URL = "https://api.refuseless.com/v1";
-const AGENT_DIR = process.env.PI_AGENT_DIR ?? join(process.env.USERPROFILE ?? "", ".pi", "agent");
+const AGENT_DIR = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
+
+/** Output limit for a model id the bundled catalog does not know, in tokens. */
+const FALLBACK_MAX_TOKENS = 65536;
 
 /** Reuse the persisted catalog for this long; `force` refreshes bypass the window. */
 const REFRESH_INTERVAL_MS = 4 * 60 * 60 * 1000;
@@ -67,8 +72,9 @@ function buildCost(remote: RemoteModel): ProviderModelConfig["cost"] {
 
 /**
  * Builds the level map from the advertised effort levels: the provider rejects
- * anything outside them, so unsupported levels become null and pi clamps to the
- * nearest supported one.
+ * anything outside them, so unsupported levels become null and pi hides them.
+ * `medium` is always null even though pi has a level for it — the gateway only
+ * accepts off, low, high, and max, and answers 400 for anything else.
  */
 function buildThinkingMap(
   remote: RemoteModel,
@@ -86,7 +92,7 @@ function buildThinkingMap(
     off: published("off"),
     minimal: null,
     low: published("low") ?? fallback,
-    medium: fallback,
+    medium: null,
     high: published("high") ?? fallback,
     max: published("max") ?? published("high") ?? fallback,
   };
@@ -101,7 +107,9 @@ function toPiModel(remote: RemoteModel): ChatModel {
     input: remote.vision ? ["text", "image"] : ["text"],
     cost: buildCost(remote),
     contextWindow: remote.context_length ?? 131072,
-    maxTokens: 65536,
+    // Not published by `GET /v1/models`; inherited from the bundled entry for
+    // this id, so a refreshed catalog keeps the vendor's limit.
+    maxTokens: BUNDLED_MAX_TOKENS.get(remote.id) ?? FALLBACK_MAX_TOKENS,
     ...(thinkingLevelMap === undefined ? {} : { thinkingLevelMap }),
   };
 }
@@ -118,8 +126,8 @@ const DEFAULT_CATALOG: ChatModel[] = [
     input: ["text", "image"],
     cost: { input: 0.12, output: 0.45, cacheRead: 0.019, cacheWrite: 0 },
     contextWindow: 1048576,
-    maxTokens: 65536,
-    thinkingLevelMap: { off: "off", minimal: null, low: "low", medium: "low", high: "high", max: "max" },
+    maxTokens: 131072,
+    thinkingLevelMap: { off: "off", minimal: null, low: "low", medium: null, high: "high", max: "max" },
   },
   {
     id: "deepseek-v4.1-flash-abliterated-fast",
@@ -128,8 +136,8 @@ const DEFAULT_CATALOG: ChatModel[] = [
     input: ["text", "image"],
     cost: { input: 0.12, output: 0.45, cacheRead: 0.025, cacheWrite: 0 },
     contextWindow: 1048576,
-    maxTokens: 65536,
-    thinkingLevelMap: { off: "off", minimal: null, low: "low", medium: "low", high: "high", max: "max" },
+    maxTokens: 131072,
+    thinkingLevelMap: { off: "off", minimal: null, low: "low", medium: null, high: "high", max: "max" },
   },
   {
     id: "deepseek-v4.1-flash-fast",
@@ -138,8 +146,8 @@ const DEFAULT_CATALOG: ChatModel[] = [
     input: ["text", "image"],
     cost: { input: 0.01, output: 0.08, cacheRead: 0.002, cacheWrite: 0 },
     contextWindow: 1048576,
-    maxTokens: 65536,
-    thinkingLevelMap: { off: "off", minimal: null, low: "low", medium: "low", high: "high", max: "max" },
+    maxTokens: 262144,
+    thinkingLevelMap: { off: "off", minimal: null, low: "low", medium: null, high: "high", max: "max" },
   },
   {
     id: "glm-5.3-abliterated",
@@ -148,8 +156,8 @@ const DEFAULT_CATALOG: ChatModel[] = [
     input: ["text"],
     cost: { input: 1, output: 2, cacheRead: 0.15, cacheWrite: 0 },
     contextWindow: 1048576,
-    maxTokens: 65536,
-    thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "low", high: "high", max: "max" },
+    maxTokens: 131072,
+    thinkingLevelMap: { off: null, minimal: null, low: "low", medium: null, high: "high", max: "max" },
   },
   {
     id: "glm-5.3-flash-abliterated",
@@ -158,8 +166,8 @@ const DEFAULT_CATALOG: ChatModel[] = [
     input: ["text", "image"],
     cost: { input: 0.12, output: 0.5, cacheRead: 0.025, cacheWrite: 0 },
     contextWindow: 1048576,
-    maxTokens: 65536,
-    thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "low", high: "high", max: "max" },
+    maxTokens: 131072,
+    thinkingLevelMap: { off: null, minimal: null, low: "low", medium: null, high: "high", max: "max" },
   },
   {
     id: "kimi-k3.1-pro",
@@ -168,8 +176,8 @@ const DEFAULT_CATALOG: ChatModel[] = [
     input: ["text", "image"],
     cost: { input: 0.25, output: 2.5, cacheRead: 0.15, cacheWrite: 0 },
     contextWindow: 1048576,
-    maxTokens: 65536,
-    thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "low", high: "high", max: "max" },
+    maxTokens: 131072,
+    thinkingLevelMap: { off: null, minimal: null, low: "low", medium: null, high: "high", max: "max" },
   },
   {
     id: "kimi-k3.1-pro-abliterated",
@@ -178,8 +186,8 @@ const DEFAULT_CATALOG: ChatModel[] = [
     input: ["text", "image"],
     cost: { input: 1.5, output: 3, cacheRead: 0.15, cacheWrite: 0 },
     contextWindow: 1048576,
-    maxTokens: 65536,
-    thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "low", high: "high", max: "max" },
+    maxTokens: 131072,
+    thinkingLevelMap: { off: null, minimal: null, low: "low", medium: null, high: "high", max: "max" },
   },
   {
     id: "minimax-m3.1-flash",
@@ -188,21 +196,41 @@ const DEFAULT_CATALOG: ChatModel[] = [
     input: ["text", "image"],
     cost: { input: 0.02, output: 0.08, cacheRead: 0.002, cacheWrite: 0 },
     contextWindow: 1048576,
-    maxTokens: 65536,
-    thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "low", high: "high", max: "max" },
+    maxTokens: 512000,
+    thinkingLevelMap: { off: null, minimal: null, low: "low", medium: null, high: "high", max: "max" },
   },
 ];
 
+const BUNDLED_MAX_TOKENS = new Map(DEFAULT_CATALOG.map((model) => [model.id, model.maxTokens]));
+
 /**
- * Drops the config-only typing before persisting: pi stores catalogs as
- * `AnyModel[]` and re-validates on read, so the chat fields carried here are
- * exactly what it expects back.
+ * Identifies the bundled catalog's content: editing a price, a limit, or an
+ * effort map changes it. A persisted catalog is only reused when it was written
+ * by the same fingerprint, so a package update cannot keep serving stale
+ * metadata for the four-hour refresh window.
+ */
+const CATALOG_FINGERPRINT = createHash("sha256")
+  .update(JSON.stringify(DEFAULT_CATALOG))
+  .digest("hex")
+  .slice(0, 16);
+
+/** `ModelsStoreEntry` has no room for extra fields; pi round-trips what we add. */
+type PersistedCatalog = ModelsStoreEntry & { catalogFingerprint?: string };
+
+/**
+ * Fills in what the store's `AnyModel` shape requires and this package's config
+ * does not own — the three fields pi normally derives when it composes a model
+ * out of a provider definition. Writing them makes the persisted entry
+ * self-describing, so restoring it needs no assumption about who adds them back.
  */
 function toStoreModels(models: ChatModel[]): ModelsStoreEntry["models"] {
-  // SAFETY: every entry is a fully formed chat model — `toPiModel` always sets
-  // `input`, `cost`, `contextWindow`, and `maxTokens`, the fields `AnyModel`
-  // requires; pi adds `type` back when it rehydrates the stored catalog.
-  return models as unknown as ModelsStoreEntry["models"];
+  return models.map((model) => ({
+    ...model,
+    type: "chat" as const,
+    api: "openai-completions" as const,
+    provider: PROVIDER_ID,
+    baseUrl: BASE_URL,
+  }));
 }
 
 async function fetchCatalog(apiKey: string, signal?: AbortSignal): Promise<ChatModel[]> {
@@ -228,8 +256,12 @@ export default function (pi: ExtensionAPI) {
     models: catalog,
     async refreshModels(ctx) {
       // Phase one runs offline to restore the persisted catalog; adopting it
-      // here keeps later phases and the returned list in sync.
-      const stored = ctx.stored?.models as ChatModel[] | undefined;
+      // here keeps later phases and the returned list in sync. Entries written
+      // by another build are dropped: their metadata may already be obsolete.
+      const persisted = ctx.stored as PersistedCatalog | undefined;
+      const restored = persisted?.catalogFingerprint === CATALOG_FINGERPRINT ? persisted : undefined;
+      // Every entry this package writes is a chat model, so the union narrows.
+      const stored = restored?.models as ChatModel[] | undefined;
       if (stored && stored.length > 0) catalog = stored;
 
       if (!ctx.allowNetwork || ctx.signal.aborted) return catalog;
@@ -238,7 +270,7 @@ export default function (pi: ExtensionAPI) {
       const key = credential?.key ?? credential?.accessToken ?? resolveApiKey();
       if (!key) return catalog;
 
-      const checkedAt = ctx.stored?.checkedAt;
+      const checkedAt = restored?.checkedAt;
       if (!ctx.force && checkedAt !== undefined && Date.now() - checkedAt < REFRESH_INTERVAL_MS) {
         return catalog;
       }
@@ -247,9 +279,12 @@ export default function (pi: ExtensionAPI) {
         const fresh = await fetchCatalog(key, ctx.signal);
         if (ctx.signal.aborted || fresh.length === 0) return catalog;
         catalog = fresh;
-        await ctx.publish({
-          persist: { models: toStoreModels(fresh), checkedAt: Date.now() },
-        });
+        const entry: PersistedCatalog = {
+          models: toStoreModels(fresh),
+          checkedAt: Date.now(),
+          catalogFingerprint: CATALOG_FINGERPRINT,
+        };
+        await ctx.publish({ persist: entry });
       } catch (error) {
         // Keep the bundled or persisted catalog so a failed refresh (or an
         // offline start) still leaves /model populated.
